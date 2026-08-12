@@ -408,9 +408,20 @@ button:disabled {
   min-width: 620px;
 }
 
+.compact-table.with-actions .table-head,
+.compact-table.with-actions .table-row {
+  grid-template-columns: 1.6fr 0.85fr 0.55fr 0.85fr 0.6fr;
+  min-width: 780px;
+}
+
 .predictions-table .table-head,
 .predictions-table .table-row {
   grid-template-columns: 1.65fr 0.75fr 0.55fr 1fr 1.2fr 0.85fr;
+}
+
+.predictions-table.with-actions .table-head,
+.predictions-table.with-actions .table-row {
+  grid-template-columns: 1.65fr 0.75fr 0.55fr 1fr 1.2fr 0.85fr 0.6fr;
 }
 
 .reviews-table .table-head,
@@ -425,7 +436,72 @@ button:disabled {
 
 .feedback-table .table-head,
 .feedback-table .table-row {
-  grid-template-columns: 0.65fr 1.25fr 0.45fr 1.8fr 0.9fr;
+  grid-template-columns: 0.55fr 1fr 0.4fr 1.5fr 0.75fr 1.3fr;
+  min-width: 1020px;
+}
+
+.feedback-row > span:last-child {
+  min-width: 0;
+}
+
+.feedback-reply-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.feedback-reply-existing {
+  width: 100%;
+}
+
+.feedback-reply-bubble {
+  background: #f0f7f0;
+  border: 1px solid #d4e4d4;
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.feedback-reply-text {
+  margin: 0 0 6px;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.feedback-reply-meta {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.feedback-reply-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.feedback-reply-input {
+  width: 100%;
+  min-height: 54px;
+  padding: 8px 10px;
+  border: 1px solid #cfdccb;
+  border-radius: 8px;
+  font: inherit;
+  resize: vertical;
+  outline: 0;
+}
+
+.feedback-reply-input:focus {
+  border-color: var(--green);
+  box-shadow: 0 0 0 2px rgba(13, 122, 57, 0.15);
+}
+
+.feedback-reply-actions {
+  display: flex;
+  gap: 6px;
 }
 
 .audit-table .table-head,
@@ -769,6 +845,10 @@ textarea {
   height: 100%;
   border-radius: inherit;
   background: linear-gradient(90deg, #0d7a39, #44c76d);
+}
+
+.muted-text {
+  color: var(--muted);
 }
 
 .empty-state {

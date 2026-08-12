@@ -6,8 +6,8 @@ import './styles/homePage.css';
 const API_BASE_URLS = [
   import.meta.env.VITE_API_BASE_URL,
   '/api',
-  'http://127.0.0.1:8080',
-  'http://localhost:8080',
+  'http://127.0.0.1:8000',
+  'http://localhost:8000',
 ].filter(Boolean);
 const TOKEN_KEY = 'ecosort_admin_token';
 const REFRESH_TOKEN_KEY = 'ecosort_admin_refresh_token';
@@ -18,7 +18,7 @@ const navigation = [
   { id: 'reviews', label: 'A verifier', roles: ['admin', 'manager'] },
   { id: 'categories', label: 'Categories', roles: ['admin', 'manager'] },
   { id: 'users', label: 'Utilisateurs', roles: ['admin'] },
-  { id: 'feedback', label: 'Feedback', roles: ['admin'] },
+  { id: 'feedback', label: 'Feedback', roles: ['admin', 'manager'] },
   { id: 'audit', label: 'Audit', roles: ['admin'] },
 ];
 
@@ -323,7 +323,7 @@ function App() {
     setLoading(true);
     setMessage('');
     try {
-      const dashboardData = await loadAdminData(api);
+      const dashboardData = await loadAdminData(api, user?.role === 'admin');
       setData(dashboardData);
       if (successMessage) setMessage(successMessage);
     } catch (error) {
@@ -349,8 +349,12 @@ function App() {
   }
 
   async function deleteUser(userId) {
-    await api.delete(`/admin/users/${userId}`);
-    await refreshData('Utilisateur supprimé.');
+    try {
+      await api.delete(`/admin/users/${userId}`);
+      await refreshData('Utilisateur supprimé.');
+    } catch (error) {
+      setMessage(error.message);
+    }
   }
 
   function requestDeleteUser(user) {
@@ -379,6 +383,23 @@ function App() {
     await refreshData('Analyse mise a jour.');
   }
 
+  async function deletePrediction(predictionId) {
+    await api.delete(`/admin/predictions/${predictionId}`);
+    await refreshData('Analyse supprimee.');
+  }
+
+  function requestDeletePrediction(prediction) {
+    openConfirmDialog({
+      title: 'Supprimer une analyse',
+      message: `Supprimer definitivement l'analyse #${prediction.id} (${prediction.image_filename || 'image inconnue'}) ? Cette action est irreversible.`,
+      confirmLabel: 'Supprimer',
+      cancelLabel: 'Annuler',
+      onConfirm: async () => {
+        await deletePrediction(prediction.id);
+      },
+    });
+  }
+
   async function saveCategory(categoryId, payload) {
     if (categoryId) {
       await api.patch(`/admin/categories/${categoryId}`, payload);
@@ -388,11 +409,17 @@ function App() {
     await refreshData('Referentiel des categories mis a jour.');
   }
 
+  async function respondToFeedback(feedbackId, reply) {
+    await api.post(`/admin/feedback/${feedbackId}/reply`, { reply });
+    await refreshData('Réponse envoyée.');
+  }
+
   const isAdmin = user?.role === 'admin';
   const isPrivileged = user ? PRIVILEGED_ROLES.has(user.role) : false;
   const visibleNavigation = navigation.filter((item) => item.roles.includes(user?.role));
 
   return (
+    <>
     <Routes>
       <Route
         path="/"
@@ -455,8 +482,8 @@ function App() {
         }
       >
         <Route index element={<Navigate to="dashboard" replace />} />
-        <Route path="dashboard" element={<DashboardPage data={data} />} />
-        <Route path="reviews" element={<ReviewsPage items={data.reviewPredictions} onReview={reviewPrediction} />} />
+        <Route path="dashboard" element={<DashboardPage data={data} onRequestDeletePrediction={requestDeletePrediction} />} />
+        <Route path="reviews" element={<ReviewsPage items={data.reviewPredictions} onReview={reviewPrediction} onRequestDeletePrediction={requestDeletePrediction} />} />
         <Route
           path="users"
           element={isAdmin ? (
@@ -484,7 +511,7 @@ function App() {
         />
         <Route
           path="feedback"
-          element={isAdmin ? <FeedbackPage feedback={data.feedback} /> : <Navigate to="dashboard" replace />}
+          element={isPrivileged ? <FeedbackPage feedback={data.feedback} onReply={respondToFeedback} userRole={user?.role} /> : <Navigate to="dashboard" replace />}
         />
         <Route
           path="audit"
@@ -494,7 +521,16 @@ function App() {
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
-  );
+      <ConfirmDialog
+        visible={confirmDialog.visible}
+        title={confirmDialog.title}
+        message={confirmDialog.message}
+        confirmLabel={confirmDialog.confirmLabel}
+        cancelLabel={confirmDialog.cancelLabel}
+        onConfirm={executeConfirmDialog}
+        onCancel={closeConfirmDialog}
+      />
+    </>);
 }
 
 function LoginScreen({
@@ -641,7 +677,7 @@ function Topbar({ loading, message, onRefresh, notifications = [], onMarkNotific
   );
 }
 
-function DashboardPage({ data }) {
+function DashboardPage({ data, onRequestDeletePrediction }) {
   const stats = data.stats;
   const report = data.reportsSummary || {};
   const totalPredictions = stats.prediction_count || 0;
@@ -680,20 +716,20 @@ function DashboardPage({ data }) {
         </Panel>
 
         <Panel title="Dernieres analyses a verifier">
-          <PredictionTable items={data.reviewPredictions.slice(0, 5)} compact />
+          <PredictionTable items={data.reviewPredictions.slice(0, 5)} compact onRequestDeletePrediction={onRequestDeletePrediction} />
         </Panel>
       </section>
 
       <section className="single-grid">
         <Panel title="Dernieres analyses traitees">
-          <PredictionTable items={data.allPredictions.slice(0, 8)} showStatus />
+          <PredictionTable items={data.allPredictions.slice(0, 8)} showStatus onRequestDeletePrediction={onRequestDeletePrediction} />
         </Panel>
       </section>
     </>
   );
 }
 
-function ReviewsPage({ items, onReview }) {
+function ReviewsPage({ items, onReview, onRequestDeletePrediction }) {
   const [selectedClassById, setSelectedClassById] = useState({});
   const [selectedStatusById, setSelectedStatusById] = useState({});
   const [query, setQuery] = useState('');
@@ -779,6 +815,14 @@ function ReviewsPage({ items, onReview }) {
                   onClick={() => onReview(item.id, selected, selectedStatus)}
                 >
                   Appliquer
+                </button>
+                <button
+                  className="small-button danger-button"
+                  type="button"
+                  onClick={() => onRequestDeletePrediction(item)}
+                  title="Supprimer definitivement"
+                >
+                  Supprimer
                 </button>
               </span>
             </div>
@@ -917,7 +961,6 @@ function UsersPage({ users, currentUserId, onUpdateUser, onCreateUser, onRequest
               >
                 <option value="active">Actif</option>
                 <option value="pending">En attente</option>
-                <option value="suspended">Suspendu</option>
               </select>
             </label>
           </div>
@@ -985,20 +1028,11 @@ function UsersPage({ users, currentUserId, onUpdateUser, onCreateUser, onRequest
           <div className="table-row" key={user.id}>
             <span>
               <strong>{user.full_name}</strong>
-              <small className="reason-line">{user.email_verified ? 'Email verifie' : 'Email non verifie'}</small>
             </span>
             <span>{user.email}</span>
             <RoleSelect user={user} onUpdateUser={onUpdateUser} isAdmin={isAdmin} />
             <StatusSelect user={user} onUpdateUser={onUpdateUser} isAdmin={isAdmin} />
             <span className="inline-actions">
-              <button
-                className="small-button"
-                type="button"
-                disabled={!isAdmin}
-                onClick={() => isAdmin && onUpdateUser(user.id, { email_verified: !user.email_verified })}
-              >
-                {user.email_verified ? 'Marquer non verifie' : 'Verifier email'}
-              </button>
               <button
                 className="small-button outline-button"
                 type="button"
@@ -1065,7 +1099,6 @@ function StatusSelect({ user, onUpdateUser, isAdmin }) {
       >
         <option value="active">Actif</option>
         <option value="pending">En attente</option>
-        <option value="suspended">Suspendu</option>
       </select>
     </span>
   );
@@ -1142,10 +1175,39 @@ function CategoriesPage({ categories, predictionCounts, onSaveCategory }) {
   );
 }
 
-function FeedbackPage({ feedback }) {
+function FeedbackPage({ feedback, onReply, userRole }) {
+  const canReply = userRole === 'manager';
+  const [replyingId, setReplyingId] = useState(null);
+  const [replyText, setReplyText] = useState('');
+  const [sendingId, setSendingId] = useState(null);
+
   const averageRating = feedback.length
     ? (feedback.reduce((total, item) => total + Number(item.rating || 0), 0) / feedback.length).toFixed(1)
     : '0.0';
+
+  function startReply(id) {
+    setReplyingId(id);
+    setReplyText('');
+  }
+
+  function cancelReply() {
+    setReplyingId(null);
+    setReplyText('');
+  }
+
+  async function submitReply(id) {
+    if (!replyText.trim()) return;
+    setSendingId(id);
+    try {
+      await onReply(id, replyText.trim());
+      setReplyingId(null);
+      setReplyText('');
+    } catch (error) {
+      console.error('Erreur lors de l\'envoi de la réponse:', error);
+    } finally {
+      setSendingId(null);
+    }
+  }
 
   return (
     <Panel title="Signalements et retours utilisateurs">
@@ -1166,14 +1228,65 @@ function FeedbackPage({ feedback }) {
           <span>Note</span>
           <span>Commentaire</span>
           <span>Date</span>
+          <span>{canReply ? 'Réponse' : 'Réponse Gestionnaire'}</span>
         </div>
         {feedback.map((item) => (
-          <div className="table-row" key={item.id}>
+          <div className="table-row feedback-row" key={item.id}>
             <span>#{item.prediction_id}</span>
             <span>{item.user?.email || 'Anonyme'}</span>
             <span><Rating value={item.rating} /></span>
             <span className="wrap-cell">{item.comment || '-'}</span>
             <span>{formatDate(item.created_at)}</span>
+            <span className="feedback-reply-cell">
+              {item.admin_reply ? (
+                <div className="feedback-reply-existing">
+                  <div className="feedback-reply-bubble">
+                    <p className="feedback-reply-text">{item.admin_reply}</p>
+                    <span className="feedback-reply-meta">
+                      {item.replied_by?.full_name || 'Gestionnaire'} &middot; {formatDate(item.admin_replied_at)}
+                    </span>
+                  </div>
+                </div>
+              ) : canReply && replyingId === item.id ? (
+                <div className="feedback-reply-form">
+                  <textarea
+                    className="feedback-reply-input"
+                    value={replyText}
+                    onChange={(e) => setReplyText(e.target.value)}
+                    placeholder="Écrire une réponse..."
+                    rows={2}
+                  />
+                  <div className="feedback-reply-actions">
+                    <button
+                      className="small-button"
+                      type="button"
+                      disabled={sendingId === item.id || !replyText.trim()}
+                      onClick={() => submitReply(item.id)}
+                    >
+                      {sendingId === item.id ? 'Envoi...' : 'Répondre'}
+                    </button>
+                    <button
+                      className="small-button outline-button"
+                      type="button"
+                      disabled={sendingId === item.id}
+                      onClick={cancelReply}
+                    >
+                      Annuler
+                    </button>
+                  </div>
+                </div>
+              ) : canReply ? (
+                <button
+                  className="small-button"
+                  type="button"
+                  onClick={() => startReply(item.id)}
+                >
+                  Répondre
+                </button>
+              ) : (
+                <span className="muted-text">-</span>
+              )}
+            </span>
           </div>
         ))}
       </div>
@@ -1230,11 +1343,11 @@ function AuditPage({ logs }) {
   );
 }
 
-function PredictionTable({ items, showStatus = false }) {
+function PredictionTable({ items, showStatus = false, onRequestDeletePrediction }) {
   if (items.length === 0) return <EmptyState text="Aucune analyse a afficher." />;
 
   return (
-    <div className={`table ${showStatus ? 'predictions-table' : 'compact-table'}`}>
+    <div className={`table ${showStatus ? 'predictions-table' : 'compact-table'}${onRequestDeletePrediction ? ' with-actions' : ''}`}>
       <div className="table-head">
         <span>Analyse</span>
         <span>Classe</span>
@@ -1242,6 +1355,7 @@ function PredictionTable({ items, showStatus = false }) {
         {showStatus && <span>Statut</span>}
         {showStatus && <span>Utilisateur</span>}
         <span>Date</span>
+        {onRequestDeletePrediction && <span>Actions</span>}
       </div>
       {items.map((item) => (
         <div className="table-row" key={item.id}>
@@ -1259,6 +1373,18 @@ function PredictionTable({ items, showStatus = false }) {
           {showStatus && <span>{formatReviewStatus(item.review_status)}</span>}
           {showStatus && <span>{item.user?.email || 'Anonyme'}</span>}
           <span>{formatDate(item.created_at)}</span>
+          {onRequestDeletePrediction && (
+            <span>
+              <button
+                className="small-button danger-button"
+                type="button"
+                onClick={() => onRequestDeletePrediction(item)}
+                title="Supprimer definitivement"
+              >
+                Supprimer
+              </button>
+            </span>
+          )}
         </div>
       ))}
     </div>
